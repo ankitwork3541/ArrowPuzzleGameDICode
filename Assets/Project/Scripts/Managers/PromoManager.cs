@@ -361,15 +361,20 @@ public class PromoManager : MonoBehaviour
             return;
         }
 
+        // Home and Settings are one placement for reuse: when both ask for the same format, crossing
+        // between them keeps the ad already on screen instead of destroying it and requesting a new
+        // one. Gameplay stays its own owner.
+        string owner = placement == PromoScreen.Home || placement == PromoScreen.Options ? "menu" : screen;
+
         if (PromoSettings.IsBanner(slot) && Banner != null)
         {
-            Banner.Show(slot == PromoSlotKind.BannerLarge, screen);
+            Banner.Show(slot == PromoSlotKind.BannerLarge, owner);
             return;
         }
 
         if (PromoSettings.IsNative(slot) && Native != null)
         {
-            Native.Show(Settings.NativeId, slot, PromoNativePlacement.Bottom(), screen);
+            Native.Show(Settings.NativeId, slot, PromoNativePlacement.Bottom(), owner);
         }
     }
 

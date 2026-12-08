@@ -109,7 +109,7 @@ public class PromoBannerUnit : MonoBehaviour
             && banner != null && !loadFailed)
         {
             Debug.Log("[Banner] Reusing the " + owner + " banner already on screen ("
-                      + (large ? "LARGE_BANNER 320x100" : "BANNER 320x50") + ") — no new request.");
+                      + SizeLabel(large) + ") — no new request.");
             return;
         }
 
@@ -158,10 +158,10 @@ public class PromoBannerUnit : MonoBehaviour
         AdSize size = large ? LargeSize() : StandardSize();
         string unitId = PromoManager.Instance.Settings.BannerIdFor(large);
 
-        // Room first, ad second. The size is fixed, so the final height is known before the request
-        // is even sent — the UI can open the box to exactly that and fill it with a skeleton, and
-        // nothing has to move again when the ad paints. Opening it afterwards is what shoved the
-        // bottom nav upwards in one frame.
+        // Room first, ad second. The adaptive size's height is known before the request is sent (the
+        // SDK works it out from the width), so the UI can open the box to that and fill it with a
+        // skeleton; PresentRoutine then corrects it from the loaded banner's real height. Opening it
+        // only afterwards is what shoved the bottom nav upwards in one frame.
         SetShowingAd(false);
         SetHeight(ExpectedHeightPx(large));
         StartReserveTimeout();
@@ -170,7 +170,7 @@ public class PromoBannerUnit : MonoBehaviour
         BannerView created = banner;
         RequestCount++;
 
-        Debug.Log("[Banner] Requesting " + (large ? "LARGE_BANNER 320x100" : "BANNER 320x50")
+        Debug.Log("[Banner] Requesting " + SizeLabel(large)
                   + " for " + wantOwner + " — unit " + unitId + ", "
                   + ExpectedHeightPx(large) + "px reserved.");
 
@@ -317,7 +317,7 @@ public class PromoBannerUnit : MonoBehaviour
         StopReserveTimeout();
         SetShowingAd(true);
 
-        Debug.Log("[Banner] Showing " + (wantLarge ? "LARGE_BANNER 320x100" : "BANNER 320x50") + ", "
+        Debug.Log("[Banner] Showing " + SizeLabel(wantLarge) + ", "
                   + target.GetWidthInPixels() + " x " + heightPx + " px, room reserved first.");
         LogCounters("shown");
     }
@@ -377,12 +377,32 @@ public class PromoBannerUnit : MonoBehaviour
         SetHeight(0f);
     }
 
-    // What the banner will measure, in screen pixels, before one exists. Both sizes are fixed, so
-    // this is exact rather than an estimate.
+    // What the banner will measure, in screen pixels, before one exists. Taken from the adaptive
+    // size when the plugin reports its height, otherwise the classic height as an estimate (the
+    // real height replaces it once the banner has loaded).
     public static int ExpectedHeightPx(bool large)
     {
-        int dp = large ? LargeHeightDp : StandardHeightDp;
+        int dp = 0;
+        try
+        {
+            dp = (large ? LargeSize() : StandardSize()).Height;
+        }
+        catch (System.Exception)
+        {
+            dp = 0;
+        }
+
+        if (dp <= 0)
+        {
+            dp = large ? LargeHeightDp : StandardHeightDp;
+        }
+
         return Mathf.RoundToInt(dp * PromoSpace.DisplayDensity);
+    }
+
+    static string SizeLabel(bool large)
+    {
+        return large ? "large anchored adaptive banner" : "anchored adaptive banner";
     }
 
     void LogCounters(string what)
@@ -396,7 +416,7 @@ public class PromoBannerUnit : MonoBehaviour
                   + ", est. revenue " + (RevenueMicros / 1000000d).ToString("F4"));
     }
 
-    static bool IsAllowed()
+    bool IsAllowed()
     {
         PromoManager manager = PromoManager.Instance;
 
@@ -404,20 +424,20 @@ public class PromoBannerUnit : MonoBehaviour
                && manager.Settings != null
                && manager.Settings.AdsEnabled
                && manager.Settings.BannerFormatEnabled
-               && !string.IsNullOrEmpty(manager.Settings.BannerIdFor(true));
+               && !string.IsNullOrEmpty(manager.Settings.BannerIdFor(wantLarge));
     }
 
-    // The two fixed IAB sizes from Google's standard banner table: BANNER (320x50 dp) for style 1
-    // and LARGE_BANNER (320x100 dp) for style 2. Fixed, not adaptive — the creative is always
-    // exactly this size on every device, so the two styles stay visually distinct.
+    // Google's anchored adaptive banners, full screen width (Google's recommended banner type: it
+    // fills and earns better than the fixed 320x50). Style 1 is the standard anchored adaptive size,
+    // style 2 the large anchored adaptive one, so the two styles still differ in height.
     public static AdSize StandardSize()
     {
-        return AdSize.Banner;
+        return AdSize.GetCurrentOrientationAnchoredAdaptiveBannerAdSizeWithWidth(ScreenWidthDp);
     }
 
     public static AdSize LargeSize()
     {
-        return AdSize.LargeBanner;
+        return AdSize.GetCurrentOrientationLargeAnchoredAdaptiveBannerAdSizeWithWidth(ScreenWidthDp);
     }
 
     // Same density source the native ad's placement maths uses, so dp means the same thing on both

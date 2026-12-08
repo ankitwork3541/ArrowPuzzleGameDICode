@@ -5891,3 +5891,79 @@ production/session-logs/.session-end.hash
 production/session-logs/session-log.md
 ---
 
+## Session End: 20261126_142333
+### Commits
+3cbe10d feat: Firebase Analytics for Google Ads reporting, release 1.0.2 (code 4)
+---
+
+## Session End: 20261126_142815
+### Commits
+3cbe10d feat: Firebase Analytics for Google Ads reporting, release 1.0.2 (code 4)
+### Uncommitted Changes
+production/session-logs/.session-end.hash
+production/session-logs/session-log.md
+---
+
+## Session End: 20261126_143916
+### Commits
+3cbe10d feat: Firebase Analytics for Google Ads reporting, release 1.0.2 (code 4)
+### Uncommitted Changes
+Assets/Project/Scripts/Managers/PlayerAnalytics.cs
+CLAUDE.md
+production/session-logs/.session-end.hash
+production/session-logs/session-log.md
+---
+
+## Session End: 20261208_111121
+### Uncommitted Changes
+Assets/Project/Scripts/Managers/PlayerAnalytics.cs
+CLAUDE.md
+production/session-logs/.session-end.hash
+production/session-logs/compaction-log.txt
+production/session-logs/session-log.md
+---
+
+## Session End: 20261208_111830
+### Uncommitted Changes
+Assets/Project/Scripts/Managers/PlayerAnalytics.cs
+"Assets/Settings/Build Profiles/Android\342\204\242.asset"
+CLAUDE.md
+production/session-logs/.session-end.hash
+production/session-logs/compaction-log.txt
+production/session-logs/session-log.md
+---
+
+## Session End: 20261208_113545
+### Uncommitted Changes
+Assets/GoogleMobileAds/Resources/GoogleMobileAdsSettings.asset
+Assets/Plugins/Android/GoogleMobileAdsPlugin.androidlib/AndroidManifest.xml
+Assets/Project/Resources/PromoConfig.asset
+Assets/Project/Scripts/Managers/PlayerAnalytics.cs
+"Assets/Settings/Build Profiles/Android\342\204\242.asset"
+CLAUDE.md
+ProjectSettings/ProjectSettings.asset
+production/session-logs/.session-end.hash
+production/session-logs/compaction-log.txt
+production/session-logs/session-log.md
+---
+
+## Session End: 20261208_114906
+### Uncommitted Changes
+Assets/GoogleMobileAds/Resources/GoogleMobileAdsSettings.asset
+Assets/Plugins/Android/GoogleMobileAdsPlugin.androidlib/AndroidManifest.xml
+Assets/Project/Resources/PromoConfig.asset
+Assets/Project/Scripts/Managers/PlayerAnalytics.cs
+Assets/Project/Scripts/Managers/PromoBannerUnit.cs
+Assets/Project/Scripts/Managers/PromoInterstitialUnit.cs
+Assets/Project/Scripts/Managers/PromoManager.cs
+Assets/Project/Scripts/Managers/PromoNativeUnit.cs
+Assets/Project/Scripts/Managers/PromoRewardedUnit.cs
+"Assets/Settings/Build Profiles/Android\342\204\242.asset"
+CLAUDE.md
+ProjectSettings/ProjectSettings.asset
+production/session-logs/.session-end.hash
+production/session-logs/compaction-log.txt
+production/session-logs/session-cost.md
+production/session-logs/session-log.md
+---
+

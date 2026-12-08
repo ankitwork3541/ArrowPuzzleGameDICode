@@ -148,7 +148,20 @@ public class PromoNativeUnit : MonoBehaviour
 
     static float AdMaxAgeSeconds => Settings != null ? Settings.AdMaxAgeSeconds : 1800f;
 
-    static int RefreshSeconds => Settings != null ? Settings.NativeRefreshSeconds : 0;
+    // Native ads have no refresh setting in the AdMob console, so the app's interval is the only one.
+    // Google wants an ad to stay up long enough to be seen; below a minute the requests per
+    // impression climb with no gain. A config value under the floor is raised to it; zero or less
+    // still turns refreshing off.
+    const int MinRefreshSeconds = 60;
+
+    static int RefreshSeconds
+    {
+        get
+        {
+            int configured = Settings != null ? Settings.NativeRefreshSeconds : 0;
+            return configured <= 0 ? configured : Mathf.Max(MinRefreshSeconds, configured);
+        }
+    }
 
     void Start()
     {
@@ -264,6 +277,12 @@ public class PromoNativeUnit : MonoBehaviour
 
         if (isPreloading || preloadedAd != null)
         {
+            return;
+        }
+
+        if (Application.internetReachability == NetworkReachability.NotReachable)
+        {
+            Debug.Log("[NativeAd] Offline — result card ad not preloaded.");
             return;
         }
 
@@ -797,6 +816,21 @@ public class PromoNativeUnit : MonoBehaviour
             if (!wantVisible || !IsAllowed(activeUnitId, activeSlot))
             {
                 break;
+            }
+
+            // The last request has still not answered: a second one would only race it.
+            if (loadInFlight)
+            {
+                Debug.Log("[NativeAd] Previous request still open — skipping this round.");
+                delay = MinBackoffSeconds;
+                continue;
+            }
+
+            if (Application.internetReachability == NetworkReachability.NotReachable)
+            {
+                Debug.Log("[NativeAd] Offline — no request, checking again in " + MinBackoffSeconds + "s.");
+                delay = MinBackoffSeconds;
+                continue;
             }
 
             Load(activeUnitId, activeSlot, activePlacement);

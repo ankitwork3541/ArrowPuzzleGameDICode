@@ -31,6 +31,16 @@ public static class PlayerAnalytics
 
     static AnalyticsSection Config => GameConfigService.Current?.analytics ?? new AnalyticsSection();
 
+    // The project enters Play mode without a domain reload, so statics survive from the last Play
+    // session while Firebase itself was shut down at its end. Without this reset the second Play
+    // still believes Firebase is ready and every LogEvent throws internal::IsInitialized().
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetForNewPlaySession()
+    {
+        state = State.NotStarted;
+        pending.Clear();
+    }
+
     /// <summary>Starts Firebase. Call once, before the consent flow. Later calls do nothing.</summary>
     public static void Initialize()
     {
@@ -39,6 +49,16 @@ public static class PlayerAnalytics
             return;
         }
 
+#if UNITY_EDITOR
+        // Not started in the Editor. This project enters Play mode without a domain reload, which
+        // Firebase does not survive: from the second Play on, LogEvent throws internal::IsInitialized()
+        // and Firebase's own editor dispatcher throws NullReferenceException. Editor events would only
+        // pollute the real Analytics data anyway, so events are sent from devices only.
+        state = State.Unavailable;
+        pending.Clear();
+        Debug.Log("[Analytics] Editor: Firebase is not started; events are sent from device builds only.");
+        return;
+#else
         state = State.Starting;
         FirebaseApp.CheckAndFixDependenciesAsync().ContinueWithOnMainThread(task =>
         {
@@ -63,6 +83,7 @@ public static class PlayerAnalytics
 
             pending.Clear();
         });
+#endif
     }
 
     /// <summary>A level was opened (PLAY, NEXT, RETRY, Restart or a map tap).</summary>
@@ -151,7 +172,19 @@ public static class PlayerAnalytics
                 return;
             }
 
-            FirebaseAnalytics.LogEvent(name, parameters);
+            // Analytics must never break gameplay: these calls sit inside ShowWin(), where an
+            // exception would stop the win from being saved. On failure, stop sending for this session.
+            try
+            {
+                FirebaseAnalytics.LogEvent(name, parameters);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[Analytics] LogEvent '" + name + "' failed: " + e.Message
+                                 + ". Analytics is off for this session.");
+                state = State.Unavailable;
+                pending.Clear();
+            }
         }
 
         switch (state)

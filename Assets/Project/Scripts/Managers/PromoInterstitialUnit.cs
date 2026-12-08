@@ -11,8 +11,15 @@ public class PromoInterstitialUnit : MonoBehaviour
 {
     // A failed request is retried on a doubling ladder. Without it a single no-fill at launch
     // leaves the whole session ad-less: nothing else in the game reloads on its own.
+    // The ladder stops after MaxAutoRetries failures in a row (2, 4, 8, 16, 32 s): Google asks apps
+    // to limit retries instead of sending failed requests all session. The next show site (a win,
+    // a counted click) starts a fresh attempt.
     private const int MinBackoffSeconds = 2;
     private const int MaxBackoffSeconds = 64;
+    private const int MaxAutoRetries = 5;
+
+    // Google: a loaded ad expires after one hour. Replace it a little before that.
+    private const float MaxAdAgeSeconds = 55f * 60f;
 
     // How long the player is made to watch the loading modal before the ad is given up on. Short
     // on purpose — past a few seconds a wait reads as a frozen game, not as a loading ad.
@@ -23,6 +30,7 @@ public class PromoInterstitialUnit : MonoBehaviour
     private const float LoadWatchdogSeconds = 30f;
 
     private InterstitialAd ad;
+    private float adLoadedAt;
     private bool loading;
     private int failureStreak;
 
@@ -37,7 +45,9 @@ public class PromoInterstitialUnit : MonoBehaviour
     // Set while an ad is actually on screen.
     private Action presentingFinished;
 
-    public bool IsReady => ad != null && ad.CanShowAd();
+    public bool IsReady => ad != null && ad.CanShowAd() && !IsExpired;
+
+    private bool IsExpired => ad != null && Time.realtimeSinceStartup - adLoadedAt > MaxAdAgeSeconds;
     public bool IsLoading => loading;
 
     // Raised when the ad reaches the screen, and again once it goes away — whether it closed
@@ -83,6 +93,19 @@ public class PromoInterstitialUnit : MonoBehaviour
             return;
         }
 
+        if (retryRoutine != null)
+        {
+            // A retry is already scheduled; asking again now would skip the backoff.
+            return;
+        }
+
+        if (ad != null)
+        {
+            // Held but no longer showable (expired or used): free it before fetching a new one.
+            Debug.Log("[Interstitial] Held ad expired or unusable. Replacing it.");
+            DestroyAd();
+        }
+
         PromoManager manager = PromoManager.Instance;
         if (manager == null || !manager.Ready)
         {
@@ -102,7 +125,12 @@ public class PromoInterstitialUnit : MonoBehaviour
             return;
         }
 
-        StopRoutine(ref retryRoutine);
+        if (Application.internetReachability == NetworkReachability.NotReachable)
+        {
+            Debug.Log("[Interstitial] Offline. No request until the next show site.");
+            return;
+        }
+
         StopRoutine(ref watchdogRoutine);
         loading = true;
         watchdogRoutine = StartCoroutine(LoadWatchdog());
@@ -115,9 +143,21 @@ public class PromoInterstitialUnit : MonoBehaviour
             {
                 if (!loading)
                 {
-                    // The watchdog already gave up on this request. Whatever arrived now is a
-                    // stray, and keeping it would leave two ads alive at once.
-                    if (loaded != null) loaded.Destroy();
+                    // The watchdog already gave up on this request. A good late answer is kept when
+                    // nothing else is held (a matched ad that is never shown lowers the show rate);
+                    // otherwise it is a second ad and is freed.
+                    if (loaded != null && ad == null && error == null)
+                    {
+                        StopRoutine(ref retryRoutine);
+                        failureStreak = 0;
+                        AcceptLoaded(loaded);
+                        Debug.Log("[Interstitial] Late answer kept.");
+                    }
+                    else if (loaded != null)
+                    {
+                        loaded.Destroy();
+                    }
+
                     return;
                 }
 
@@ -134,12 +174,18 @@ public class PromoInterstitialUnit : MonoBehaviour
                 }
 
                 failureStreak = 0;
-                ad = loaded;
-                RegisterEvents(ad);
+                AcceptLoaded(loaded);
                 Debug.Log("[Interstitial] Loaded.");
                 ReleaseWaiter(true);
             });
         });
+    }
+
+    private void AcceptLoaded(InterstitialAd loaded)
+    {
+        ad = loaded;
+        adLoadedAt = Time.realtimeSinceStartup;
+        RegisterEvents(ad);
     }
 
     // Shows an interstitial and calls onFinished exactly once — after the ad closes, or straight
@@ -291,6 +337,14 @@ public class PromoInterstitialUnit : MonoBehaviour
     {
         if (retryRoutine != null)
         {
+            return;
+        }
+
+        if (failureStreak >= MaxAutoRetries)
+        {
+            Debug.Log("[Interstitial] " + failureStreak + " failures in a row. No more automatic retries; "
+                      + "the next show site tries again.");
+            failureStreak = 0;
             return;
         }
 

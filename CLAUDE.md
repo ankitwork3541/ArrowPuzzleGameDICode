@@ -303,6 +303,29 @@ Keep this updated as work progresses — add an entry after each meaningful step
     Seen in logcat (`FA-SVC` verbose): first_open, session_start, level_start, hint_used, level_end success=0, automatic
     ad_impression. Not seen yet: the win path events (code reviewed only). EditMode 288 of 288. Developer still to do:
     link AdMob (impression-level ad revenue ON first) and Google Ads to Firebase, mark key events, Play Data safety form.
+    Editor fix (same day): Play mode runs without a domain reload, which Firebase does not survive (second Play:
+    `LogEvent` threw `internal::IsInitialized()` inside `ShowWin()`, so the win was not saved, plus an NRE from
+    `FirebaseEditorDispatcher`). `PlayerAnalytics` now does not start Firebase in the Editor, resets its statics on
+    `SubsystemRegistration`, and catches any `LogEvent` exception. Device builds unchanged.
+  - **Google Ads tracking R&D + consent mode v2 (2026-12-08)**: `docs/analytics/firebase-google-ads-rnd.md` (installs via
+    Google Play primary / `first_open` secondary, tCPA on `level_10_complete`, tROAS on `ad_impression`; developer wants all
+    three). New `Assets/Plugins/Android/AnalyticsConsent.androidlib` sets Firebase consent defaults (analytics/ad storage
+    true, ad_user_data + ad_personalization `eu_consent_policy`); key names checked inside play-services-measurement 24.0.0,
+    which also reads UMP's `IABTCF_*` values. Seen in the merged manifest of a test APK
+    (`ArrowDragonPuzzle-1.0.2-4-consent.apk`, not for upload). **Not run on the phone yet** (USB install was cancelled on the
+    device twice). Developer: turn on consent mode in AdMob Privacy & messaging, plus the console links in the doc.
+  - **Real App ID + ad request hygiene (2026-12-08, version 1.0.3 code 5, not uploaded)**: AdMob Android App ID is now
+    `ca-app-pub-3544610294127895~7603847097`; the live API serves real `ca-app-pub-3544610294127895/...` units. The dev phone's
+    hashed id `7887321E7EA5405F0B972217F77DB864` is in `PromoConfig.testDeviceIds` (real units serve test ads on it only).
+    On the phone: consent defaults come from the manifest (source=MANIFEST), UMP reports "no form configured" until the
+    developer publishes the European regulations message. Audit fixes: interstitial 55-min expiry, retry ladder stops after
+    5 failures, no request offline or while a retry is pending, late answer kept; rewarded keeps a late ad as a spare for the
+    next hint (still loaded on demand); Home + Settings share one ad owner ("menu", no re-request when switching); native
+    refresh floor 60 s, no second request while one is open, no request offline; banner is now anchored adaptive (large
+    anchored adaptive for style 2). EditMode 288 of 288; every format seen on the phone in test mode, evidence
+    `production/qa/evidence/consent-1.0.3/`. Not changed (developer to decide): click interstitial gate is OR (clicks or
+    time), and the GRID toggle / mid-level Restart can trigger a click interstitial. `ArrowDragonPuzzle-1.0.3-5.aab` from
+    the morning predates these fixes: do not upload it.
   - Still open: pearl tail marker is hard to see; animation feel, backdrop drift and Android look
     unverified.
   - (superseded) Open: screenshots for Story 008 evidence. `capture_game_view` with a size drops UI Toolkit, and

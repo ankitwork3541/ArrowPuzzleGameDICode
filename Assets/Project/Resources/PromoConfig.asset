@@ -13,5 +13,6 @@ MonoBehaviour:
   m_Name: PromoConfig
   m_EditorClassIdentifier: Assembly-CSharp::AdConfig
   useTestIds: 0
-  testDeviceIds: []
+  testDeviceIds:
+  - 7887321E7EA5405F0B972217F77DB864
   nativeStyles: []

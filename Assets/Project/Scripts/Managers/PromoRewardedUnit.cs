@@ -6,13 +6,26 @@ using UnityEngine;
 // On-demand rewarded ads (Unity RewardedAd.Load / Show). Load starts when the player asks —
 // there is no preload cache, so the HUD can show a loading state. The reward is delivered
 // only after the ad closes AND Google reported that the user earned it.
+//
+// A load that answers after the player stopped waiting is not thrown away: it is kept as a spare
+// and shown straight away at the next hint tap (as long as it is younger than SpareMaxAgeSeconds).
+// Throwing it away would count as a matched ad that was never shown, which lowers the show rate.
 public class PromoRewardedUnit : MonoBehaviour
 {
     private const float LoadTimeoutSeconds = 15f;
 
+    // Google: loaded ads expire after one hour. A little margin keeps us clear of that edge.
+    private const float SpareMaxAgeSeconds = 55f * 60f;
+
     private RewardedAd rewardedAd;
     private bool isLoading;
     private Coroutine timeoutRoutine;
+
+    // A request whose caller already gave up (timeout) but whose answer has not arrived yet.
+    private bool lateRequestPending;
+
+    private RewardedAd spareAd;
+    private float spareLoadedAt;
 
     public bool IsBusy => isLoading || rewardedAd != null;
     public bool IsLoading => isLoading;
@@ -27,6 +40,7 @@ public class PromoRewardedUnit : MonoBehaviour
     {
         StopTimeout();
         DestroyAd();
+        DestroySpare();
     }
 
     // True when this call owns the request (success and failure arrive via the callbacks).
@@ -61,48 +75,40 @@ public class PromoRewardedUnit : MonoBehaviour
             return true;
         }
 
+        var session = new Session(this, unitId, onCompletedWithReward, onClosedOrFailed, onOpening);
+
+        RewardedAd spare = TakeSpare();
+        if (spare != null)
+        {
+            Debug.Log("[RewardedAd] Using the ad that arrived late last time.");
+            session.Present(spare);
+            return true;
+        }
+
+        if (lateRequestPending)
+        {
+            // The last request is still on its way. A second one would only produce a second ad
+            // that is never shown; its answer becomes the spare for the next tap instead.
+            session.Fail("The previous request has not answered yet.");
+            return true;
+        }
+
+        if (Application.internetReachability == NetworkReachability.NotReachable)
+        {
+            session.Fail("No internet connection.");
+            return true;
+        }
+
         isLoading = true;
         RequestCount++;
-
-        bool rewardEarned = false;
-        bool hasFinished = false;
-
-        void FinishFailure(string reason)
-        {
-            if (hasFinished)
-            {
-                return;
-            }
-
-            hasFinished = true;
-            isLoading = false;
-            StopTimeout();
-            DestroyAd();
-            Debug.LogWarning("[RewardedAd] Failed: " + reason);
-            onClosedOrFailed?.Invoke();
-        }
-
-        void FinishSuccess()
-        {
-            if (hasFinished)
-            {
-                return;
-            }
-
-            hasFinished = true;
-            isLoading = false;
-            StopTimeout();
-            DestroyAd();
-            Debug.Log("[RewardedAd] Closed after reward earned.");
-            onCompletedWithReward?.Invoke();
-        }
 
         StopTimeout();
         timeoutRoutine = StartCoroutine(TimeoutRoutine(() =>
         {
             if (isLoading)
             {
-                FinishFailure("Load timed out.");
+                lateRequestPending = true;
+                session.Fail("Load timed out.");
             }
         }));
 
@@ -112,13 +118,11 @@ public class PromoRewardedUnit : MonoBehaviour
         {
             MobileAdsEventExecutor.ExecuteInUpdate(() =>
             {
-                if (hasFinished)
+                if (session.HasFinished)
                 {
-                    if (loadedAd != null)
-                    {
-                        loadedAd.Destroy();
-                    }
-
+                    // The player stopped waiting. Keep a good late answer for the next tap.
+                    lateRequestPending = false;
+                    KeepAsSpare(loadedAd);
                     return;
                 }
 
@@ -127,60 +131,154 @@ public class PromoRewardedUnit : MonoBehaviour
 
                 if (error != null || loadedAd == null)
                 {
-                    FinishFailure(error != null ? error.GetMessage() : "null ad returned");
+                    session.Fail(error != null ? error.GetMessage() : "null ad returned");
                     return;
                 }
 
                 if (!loadedAd.CanShowAd())
                 {
                     loadedAd.Destroy();
-                    FinishFailure("Loaded ad cannot be shown.");
+                    session.Fail("Loaded ad cannot be shown.");
                     return;
                 }
 
                 FillCount++;
-                rewardedAd = loadedAd;
-                Debug.Log("[RewardedAd] Loaded. Presenting now.");
-
-                rewardedAd.OnAdPaid += value => MobileAdsEventExecutor.ExecuteInUpdate(() =>
-                    PlayerAnalytics.AdRevenue("rewarded", unitId, value));
-
-                rewardedAd.OnAdFullScreenContentOpened += () => MobileAdsEventExecutor.ExecuteInUpdate(() =>
-                {
-                    ImpressionCount++;
-                    Debug.Log("[RewardedAd] Full screen content opened.");
-                });
-
-                rewardedAd.OnAdFullScreenContentFailed += (AdError showErr) => MobileAdsEventExecutor.ExecuteInUpdate(() =>
-                {
-                    FinishFailure(showErr != null ? showErr.GetMessage() : "Show error");
-                });
-
-                rewardedAd.OnAdFullScreenContentClosed += () => MobileAdsEventExecutor.ExecuteInUpdate(() =>
-                {
-                    if (rewardEarned)
-                    {
-                        FinishSuccess();
-                    }
-                    else
-                    {
-                        FinishFailure("Closed without earning reward.");
-                    }
-                });
-
-                onOpening?.Invoke();
-
-                rewardedAd.Show((Reward reward) => MobileAdsEventExecutor.ExecuteInUpdate(() =>
-                {
-                    rewardEarned = true;
-                    RewardEarnedCount++;
-                    Debug.Log("[RewardedAd] Reward earned: " + reward.Amount + " " + reward.Type);
-                }));
+                session.Present(loadedAd);
             });
-
         });
 
         return true;
+    }
+
+    // One hint request: the callbacks are called exactly once, whatever happens.
+    private sealed class Session
+    {
+        private readonly PromoRewardedUnit unit;
+        private readonly string unitId;
+        private readonly Action onReward;
+        private readonly Action onFail;
+        private readonly Action onOpening;
+        private bool rewardEarned;
+
+        public bool HasFinished { get; private set; }
+
+        public Session(PromoRewardedUnit unit, string unitId, Action onReward, Action onFail, Action onOpening)
+        {
+            this.unit = unit;
+            this.unitId = unitId;
+            this.onReward = onReward;
+            this.onFail = onFail;
+            this.onOpening = onOpening;
+        }
+
+        public void Fail(string reason)
+        {
+            if (HasFinished)
+            {
+                return;
+            }
+
+            HasFinished = true;
+            unit.isLoading = false;
+            unit.StopTimeout();
+            unit.DestroyAd();
+            Debug.LogWarning("[RewardedAd] Failed: " + reason);
+            onFail?.Invoke();
+        }
+
+        void Succeed()
+        {
+            if (HasFinished)
+            {
+                return;
+            }
+
+            HasFinished = true;
+            unit.isLoading = false;
+            unit.StopTimeout();
+            unit.DestroyAd();
+            Debug.Log("[RewardedAd] Closed after reward earned.");
+            onReward?.Invoke();
+        }
+
+        public void Present(RewardedAd ad)
+        {
+            unit.rewardedAd = ad;
+            Debug.Log("[RewardedAd] Loaded. Presenting now.");
+
+            ad.OnAdPaid += value => MobileAdsEventExecutor.ExecuteInUpdate(() =>
+                PlayerAnalytics.AdRevenue("rewarded", unitId, value));
+
+            ad.OnAdFullScreenContentOpened += () => MobileAdsEventExecutor.ExecuteInUpdate(() =>
+            {
+                unit.ImpressionCount++;
+                Debug.Log("[RewardedAd] Full screen content opened.");
+            });
+
+            ad.OnAdFullScreenContentFailed += (AdError showErr) => MobileAdsEventExecutor.ExecuteInUpdate(() =>
+                Fail(showErr != null ? showErr.GetMessage() : "Show error"));
+
+            ad.OnAdFullScreenContentClosed += () => MobileAdsEventExecutor.ExecuteInUpdate(() =>
+            {
+                if (rewardEarned)
+                {
+                    Succeed();
+                }
+                else
+                {
+                    Fail("Closed without earning reward.");
+                }
+            });
+
+            onOpening?.Invoke();
+
+            ad.Show((Reward reward) => MobileAdsEventExecutor.ExecuteInUpdate(() =>
+            {
+                rewardEarned = true;
+                unit.RewardEarnedCount++;
+                Debug.Log("[RewardedAd] Reward earned: " + reward.Amount + " " + reward.Type);
+            }));
+        }
+    }
+
+    private void KeepAsSpare(RewardedAd late)
+    {
+        if (late == null)
+        {
+            return;
+        }
+
+        if (spareAd != null || !late.CanShowAd())
+        {
+            late.Destroy();
+            return;
+        }
+
+        FillCount++;
+        spareAd = late;
+        spareLoadedAt = Time.realtimeSinceStartup;
+        Debug.Log("[RewardedAd] A late ad arrived. Kept for the next hint.");
+    }
+
+    // The spare ad, or null when there is none or it is too old to show.
+    private RewardedAd TakeSpare()
+    {
+        if (spareAd == null)
+        {
+            return null;
+        }
+
+        RewardedAd spare = spareAd;
+        spareAd = null;
+
+        if (Time.realtimeSinceStartup - spareLoadedAt > SpareMaxAgeSeconds || !spare.CanShowAd())
+        {
+            Debug.Log("[RewardedAd] The kept ad expired. Requesting a new one.");
+            spare.Destroy();
+            return null;
+        }
+
+        return spare;
     }
 
     private System.Collections.IEnumerator TimeoutRoutine(Action onTimeout)
@@ -205,6 +303,15 @@ public class PromoRewardedUnit : MonoBehaviour
         {
             rewardedAd.Destroy();
             rewardedAd = null;
+        }
+    }
+
+    private void DestroySpare()
+    {
+        if (spareAd != null)
+        {
+            spareAd.Destroy();
+            spareAd = null;
         }
     }
 }

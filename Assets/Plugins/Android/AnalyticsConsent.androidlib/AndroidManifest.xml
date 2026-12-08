@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Google consent mode v2 defaults for Google Analytics for Firebase (read by play-services-measurement
+  24.x, key names checked in the library itself on 2026-12-08).
+
+  Outside the EU User Consent Policy regions everything is granted. Inside them ad_user_data and
+  ad_personalization start as denied (eu_consent_policy) until the player answers Google's UMP
+  message; Firebase then reads the answer from the IABTCF_* values UMP stores, and UMP also calls the
+  Firebase consent API when consent mode is switched on in AdMob > Privacy & messaging.
+  See docs/analytics/firebase-google-ads-rnd.md.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="in.dicodeinfotech.arrowdragonpuzzle.analyticsconsent">
+  <application>
+    <meta-data android:name="google_analytics_default_allow_analytics_storage" android:value="true" />
+    <meta-data android:name="google_analytics_default_allow_ad_storage" android:value="true" />
+    <meta-data android:name="google_analytics_default_allow_ad_user_data" android:value="eu_consent_policy" />
+    <meta-data android:name="google_analytics_default_allow_ad_personalization_signals" android:value="eu_consent_policy" />
+  </application>
+</manifest>
